@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Order;
+use App\Support\Csv;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -21,6 +22,7 @@ class OrderController extends Controller
     public function index(Request $request)
     {
         $orders = $this->filteredQuery($request)->paginate(15)->withQueryString();
+
         return view('admin.orders.index', compact('orders'));
     }
 
@@ -28,6 +30,7 @@ class OrderController extends Controller
     {
         $order->load(['items.book', 'user']);
         $nextStatuses = self::ALLOWED_TRANSITIONS[$order->status] ?? [];
+
         return view('admin.orders.show', compact('order', 'nextStatuses'));
     }
 
@@ -38,13 +41,11 @@ class OrderController extends Controller
         ]);
 
         $newStatus = $validated['status'];
-        $allowed = self::ALLOWED_TRANSITIONS[$order->status] ?? [];
-
-        if (! in_array($newStatus, $allowed, true)) {
-            return back()->with('error', "Không thể chuyển trạng thái từ \"{$order->status}\" sang \"{$newStatus}\".");
-        }
-
-        DB::transaction(function () use ($order, $newStatus) {
+        $updated = DB::transaction(function () use ($order, $newStatus): bool {
+            $order = Order::lockForUpdate()->findOrFail($order->id);
+            if (! in_array($newStatus, self::ALLOWED_TRANSITIONS[$order->status] ?? [], true)) {
+                return false;
+            }
             if ($newStatus === 'cancelled') {
                 $order->load('items');
                 foreach ($order->items as $item) {
@@ -52,7 +53,13 @@ class OrderController extends Controller
                 }
             }
             $order->update(['status' => $newStatus]);
+
+            return true;
         });
+
+        if (! $updated) {
+            return back()->with('error', 'Trạng thái đơn đã thay đổi hoặc chuyển trạng thái không hợp lệ. Vui lòng tải lại trang.');
+        }
 
         return back()->with('success', "Đã cập nhật trạng thái đơn {$order->order_code} sang \"{$newStatus}\".");
     }
@@ -63,7 +70,19 @@ class OrderController extends Controller
             'payment_status' => ['required', 'in:unpaid,paid'],
         ]);
 
-        $order->update(['payment_status' => $validated['payment_status']]);
+        $updated = DB::transaction(function () use ($order, $validated): bool {
+            $locked = Order::lockForUpdate()->findOrFail($order->id);
+            if ($locked->status === 'cancelled' && $validated['payment_status'] === 'paid') {
+                return false;
+            }
+            $locked->update(['payment_status' => $validated['payment_status']]);
+
+            return true;
+        });
+
+        if (! $updated) {
+            return back()->with('error', 'Không thể đánh dấu thanh toán cho đơn đã hủy.');
+        }
 
         return back()->with('success', "Đã cập nhật trạng thái thanh toán đơn {$order->order_code}.");
     }
@@ -73,15 +92,15 @@ class OrderController extends Controller
         $orders = $this->filteredQuery($request)->get();
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="orders_' . now()->format('Ymd') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="orders_'.now()->format('Ymd').'.csv"',
         ];
 
         return response()->stream(function () use ($orders) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Mã đơn', 'Khách hàng', 'SĐT', 'Email', 'Tổng tiền', 'PT thanh toán', 'TT thanh toán', 'Trạng thái', 'Ngày đặt']);
+            Csv::write($out, ['Mã đơn', 'Khách hàng', 'SĐT', 'Email', 'Tổng tiền', 'PT thanh toán', 'TT thanh toán', 'Trạng thái', 'Ngày đặt']);
             foreach ($orders as $o) {
-                fputcsv($out, [
+                Csv::write($out, [
                     $o->order_code,
                     $o->customer_name,
                     $o->customer_phone,

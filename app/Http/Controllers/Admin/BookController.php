@@ -7,7 +7,9 @@ use App\Models\Book;
 use App\Models\Category;
 use App\Models\Supplier;
 use App\Models\Tag;
+use App\Support\Csv;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 
 class BookController extends Controller
@@ -50,6 +52,8 @@ class BookController extends Controller
     public function store(Request $request)
     {
         $validated = $this->validateBook($request);
+        $tagIds = $validated['tags'] ?? [];
+        unset($validated['tags']);
         $validated['slug'] = $this->uniqueSlug($validated['title']);
         $validated['is_active'] = $request->boolean('is_active');
         $validated['is_featured'] = $request->boolean('is_featured');
@@ -59,7 +63,7 @@ class BookController extends Controller
         }
 
         $book = Book::create($validated);
-        $book->tags()->sync($request->input('tags', []));
+        $book->tags()->sync($tagIds);
 
         return redirect()->route('admin.books.index')->with('success', "Đã thêm sách \"{$book->title}\" thành công.");
     }
@@ -77,6 +81,8 @@ class BookController extends Controller
     public function update(Request $request, Book $book)
     {
         $validated = $this->validateBook($request, $book->id);
+        $tagIds = $validated['tags'] ?? [];
+        unset($validated['tags']);
         if ($validated['title'] !== $book->title) {
             $validated['slug'] = $this->uniqueSlug($validated['title'], $book->id);
         }
@@ -87,8 +93,12 @@ class BookController extends Controller
             $validated['cover_image'] = $this->storeCover($request->file('cover_image'));
         }
 
+        if (! $request->hasFile('cover_image')) {
+            unset($validated['cover_image']);
+        }
+
         $book->update($validated);
-        $book->tags()->sync($request->input('tags', []));
+        $book->tags()->sync($tagIds);
 
         return redirect()->route('admin.books.index')->with('success', "Đã cập nhật sách \"{$book->title}\".");
     }
@@ -97,6 +107,10 @@ class BookController extends Controller
     {
         if ($book->orderItems()->exists()) {
             return back()->with('error', "Không thể xóa \"{$book->title}\" vì đã có trong đơn hàng của khách.");
+        }
+
+        if ($book->importReceiptDetails()->exists()) {
+            return back()->with('error', 'Không thể xóa sách đã có lịch sử nhập kho. Bạn có thể ẩn sách thay vì xóa.');
         }
 
         $book->tags()->detach();
@@ -108,8 +122,8 @@ class BookController extends Controller
     public function quickUpdate(Request $request, Book $book)
     {
         $validated = $request->validate([
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
+            'price' => ['required', 'numeric', 'between:0,99999999.99'],
+            'stock_quantity' => ['required', 'integer', 'between:0,1000000'],
         ]);
 
         if ($book->sale_price !== null && (float) $book->sale_price >= (float) $validated['price']) {
@@ -124,12 +138,14 @@ class BookController extends Controller
     public function toggleActive(Book $book)
     {
         $book->update(['is_active' => ! $book->is_active]);
+
         return back()->with('success', 'Đã cập nhật trạng thái hiển thị sách.');
     }
 
     public function toggleFeatured(Book $book)
     {
         $book->update(['is_featured' => ! $book->is_featured]);
+
         return back()->with('success', 'Đã cập nhật trạng thái nổi bật.');
     }
 
@@ -138,15 +154,15 @@ class BookController extends Controller
         $books = Book::with(['category', 'supplier'])->orderBy('id')->get();
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="books_' . now()->format('Ymd') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="books_'.now()->format('Ymd').'.csv"',
         ];
 
         return response()->stream(function () use ($books) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['ID', 'Tên sách', 'Tác giả', 'ISBN', 'Thể loại', 'NXB', 'Giá gốc', 'Giá sale', 'Tồn kho', 'Trạng thái']);
+            Csv::write($out, ['ID', 'Tên sách', 'Tác giả', 'ISBN', 'Thể loại', 'NXB', 'Giá gốc', 'Giá sale', 'Tồn kho', 'Trạng thái']);
             foreach ($books as $b) {
-                fputcsv($out, [
+                Csv::write($out, [
                     $b->id,
                     $b->title,
                     $b->author,
@@ -169,15 +185,19 @@ class BookController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'author' => ['required', 'string', 'max:255'],
             'isbn' => ['nullable', 'string', 'max:50'],
-            'category_id' => ['required', 'exists:categories,id'],
-            'supplier_id' => ['required', 'exists:suppliers,id'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'price' => ['required', 'numeric', 'between:0,99999999.99'],
             'sale_price' => ['nullable', 'numeric', 'min:0', 'lt:price'],
-            'stock_quantity' => ['required', 'integer', 'min:0'],
+            'stock_quantity' => ['required', 'integer', 'between:0,1000000'],
             'pages' => ['nullable', 'integer', 'min:1'],
-            'published_year' => ['nullable', 'integer', 'min:1900', 'max:' . (date('Y') + 1)],
-            'description' => ['nullable', 'string'],
+            'published_year' => ['nullable', 'integer', 'min:1900', 'max:'.(date('Y') + 1)],
+            'description' => ['nullable', 'string', 'max:20000'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_featured' => ['sometimes', 'boolean'],
             'cover_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'tags' => ['nullable', 'array'],
+            'tags.*' => ['integer', 'distinct', 'exists:tags,id'],
         ], [
             'sale_price.lt' => 'Giá khuyến mãi phải nhỏ hơn giá gốc.',
             'cover_image.max' => 'Ảnh bìa tối đa 2MB.',
@@ -190,19 +210,21 @@ class BookController extends Controller
         $slug = $base;
         $i = 1;
         while (Book::where('slug', $slug)->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))->exists()) {
-            $slug = $base . '-' . $i++;
+            $slug = $base.'-'.$i++;
         }
+
         return $slug;
     }
 
-    private function storeCover($file): string
+    private function storeCover(UploadedFile $file): string
     {
         $dir = public_path('uploads/books');
         if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
-        $name = uniqid('book_') . '.' . $file->getClientOriginalExtension();
+        $name = Str::uuid().'.'.$file->extension();
         $file->move($dir, $name);
-        return '/uploads/books/' . $name;
+
+        return '/uploads/books/'.$name;
     }
 }

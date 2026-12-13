@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\ImportReceipt;
 use App\Models\Order;
+use App\Support\Csv;
 use Illuminate\Http\Request;
 
 class ReportController extends Controller
@@ -73,15 +74,15 @@ class ReportController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="revenue_' . $fromDate . '_to_' . $toDate . '.csv"',
+            'Content-Disposition' => 'attachment; filename="revenue_'.$fromDate.'_to_'.$toDate.'.csv"',
         ];
 
         return response()->stream(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Ngày', 'Số đơn hợp lệ', 'Doanh thu (VNĐ)']);
+            Csv::write($out, ['Ngày', 'Số đơn hợp lệ', 'Doanh thu (VNĐ)']);
             foreach ($rows as $r) {
-                fputcsv($out, [$r->day, $r->orders_count, $r->revenue]);
+                Csv::write($out, [$r->day, $r->orders_count, $r->revenue]);
             }
             fclose($out);
         }, 200, $headers);

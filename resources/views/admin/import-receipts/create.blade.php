@@ -53,8 +53,9 @@
                         <tr>
                             <td>
                                 <select name="items[0][book_id]" class="form-select form-select-sm" required>
+                                    <option value="">-- Chọn đầu sách --</option>
                                     @foreach ($books as $b)
-                                        <option value="{{ $b->id }}">{{ $b->title }} (Tồn: {{ $b->stock_quantity }})</option>
+                                        <option value="{{ $b->id }}" data-supplier-id="{{ $b->supplier_id }}">{{ $b->title }} (Tồn: {{ $b->stock_quantity }})</option>
                                     @endforeach
                                 </select>
                             </td>
@@ -77,7 +78,20 @@
     (function () {
         let idx = 1;
         const tbody = document.querySelector('#import-items-table tbody');
-        const optionsHtml = @json($books->map(fn($b) => "<option value='{$b->id}'>" . e($b->title) . " (Tồn: {$b->stock_quantity})</option>")->implode(''));
+        const optionsHtml = tbody.querySelector('select').innerHTML;
+        const supplier = document.querySelector('select[name="supplier_id"]');
+        const filterBooks = () => {
+            tbody.querySelectorAll('select').forEach(select => {
+                [...select.options].forEach(option => {
+                    const mismatch = option.value && option.dataset.supplierId !== supplier.value;
+                    option.disabled = Boolean(mismatch);
+                    option.hidden = Boolean(mismatch);
+                });
+                if (select.selectedOptions[0]?.disabled) select.value = '';
+            });
+        };
+        supplier.addEventListener('change', filterBooks);
+        filterBooks();
 
         document.getElementById('add-row-btn')?.addEventListener('click', () => {
             const tr = document.createElement('tr');
@@ -88,6 +102,7 @@
                 <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger remove-row"><i class="bi bi-x"></i></button></td>
             `;
             tbody.appendChild(tr);
+            filterBooks();
             idx++;
         });
 

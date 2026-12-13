@@ -4,13 +4,16 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class ProfileController extends Controller
 {
     public function edit()
     {
         $user = Auth::user();
+
         return view('profile.edit', compact('user'));
     }
 
@@ -34,13 +37,14 @@ class ProfileController extends Controller
     public function updatePassword(Request $request)
     {
         $validated = $request->validate([
-            'current_password' => ['required'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'current_password' => ['required', 'string', 'max:1024'],
+            'password' => ['required', 'string', 'min:6', 'confirmed', 'regex:/^[^\x00]{0,72}$/sD'],
         ], [
             'current_password.required' => 'Vui lòng nhập mật khẩu hiện tại.',
             'password.required' => 'Vui lòng nhập mật khẩu mới.',
             'password.min' => 'Mật khẩu mới tối thiểu 6 ký tự.',
             'password.confirmed' => 'Xác nhận mật khẩu mới không khớp.',
+            'password.regex' => 'Mật khẩu quá dài hoặc chứa ký tự không hợp lệ.',
         ]);
 
         $user = Auth::user();
@@ -51,7 +55,13 @@ class ProfileController extends Controller
 
         $user->update([
             'password' => Hash::make($validated['password']),
+            'remember_token' => Str::random(60),
         ]);
+
+        if (config('session.driver') === 'database') {
+            DB::table('sessions')->where('user_id', $user->id)->where('id', '!=', $request->session()->getId())->delete();
+        }
+        $request->session()->regenerate(true);
 
         return back()->with('success', 'Đổi mật khẩu thành công!');
     }

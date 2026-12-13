@@ -4,7 +4,7 @@
 
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h3 class="fw-bold mb-0"><i class="bi bi-speedometer2 me-2 text-primary"></i>Dashboard Tổng Quan</h3>
+        <h1 class="mb-0">Tổng quan nhà sách</h1>
         <a href="{{ route('admin.reports.index') }}" class="btn btn-outline-primary btn-sm">
             <i class="bi bi-bar-chart-line me-1"></i>Xem báo cáo chi tiết
         </a>
@@ -148,27 +148,45 @@
 @endsection
 
 @push('scripts')
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}"></script>
 <script>
     const ctx = document.getElementById('revenueChart');
     if (ctx) {
-        new Chart(ctx, {
+        const revenueChart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: @json($chartLabels),
                 datasets: [{
                     label: 'Doanh thu (VNĐ)',
                     data: @json($chartData),
-                    backgroundColor: 'rgba(14, 165, 233, 0.7)',
-                    borderRadius: 6
+                    backgroundColor: '#5e6ad2',
+                    borderRadius: 4,
+                    maxBarThickness: 28
                 }]
             },
             options: {
                 responsive: true,
                 plugins: { legend: { display: false } },
-                scales: { y: { beginAtZero: true } }
+                scales: { y: { beginAtZero: true } },
+                animation: { duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350 }
             }
         });
+        const updateChartTheme = () => {
+            const theme = getComputedStyle(document.documentElement);
+            for (const axis of ['x', 'y']) {
+                revenueChart.options.scales[axis].ticks = {
+                    color: theme.getPropertyValue('--muted').trim(),
+                    font: { family: 'Inter', size: 10 },
+                    ...(axis === 'y' ? { callback: value => new Intl.NumberFormat('vi-VN', { notation: 'compact' }).format(value) } : {})
+                };
+                revenueChart.options.scales[axis].grid = { color: axis === 'x' ? 'transparent' : theme.getPropertyValue('--line').trim() };
+                revenueChart.options.scales[axis].border = { display: false };
+            }
+            revenueChart.data.datasets[0].backgroundColor = theme.getPropertyValue('--pen').trim();
+            revenueChart.update('none');
+        };
+        document.addEventListener('bookstore:theme', updateChartTheme);
+        updateChartTheme();
     }
 </script>
 @endpush

@@ -167,7 +167,7 @@ class DatabaseSeeder extends Seeder
                     'supplier_id' => $supplier->id,
                     'user_id' => $admin->id,
                     'total_amount' => $importPrice * $qty,
-                    'note' => 'Nhập hàng đợt đầu từ ' . $supplier->name,
+                    'note' => 'Nhập hàng đợt đầu từ '.$supplier->name,
                 ]);
 
                 ImportReceiptDetail::create([
@@ -185,7 +185,7 @@ class DatabaseSeeder extends Seeder
             $orderTotal = ($sampleBooks[0]->price * 2) + ($sampleBooks[1]->price * 1);
 
             $order = Order::create([
-                'order_code' => 'ORD-' . strtoupper(Str::random(6)),
+                'order_code' => 'ORD-'.strtoupper(Str::random(6)),
                 'user_id' => $customer1->id,
                 'customer_name' => $customer1->name,
                 'customer_email' => $customer1->email,
@@ -237,5 +237,7 @@ class DatabaseSeeder extends Seeder
                 'is_approved' => true,
             ]);
         }
+
+        $this->call(BookCatalogSeeder::class);
     }
 }

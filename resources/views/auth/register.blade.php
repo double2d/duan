@@ -8,8 +8,7 @@
             <div class="col-md-6 col-lg-5">
                 <div class="p-4 p-md-5 rounded-5 bg-white shadow-sm border" style="border-color: var(--ocean-200) !important;">
                     <div class="text-center mb-4">
-                        <span class="section-pill mb-2"><i class="bi bi-water me-1"></i>Thành viên mới</span>
-                        <h3 class="fw-bold mb-1" style="color: var(--ocean-900);">Đăng Ký Tài Khoản</h3>
+                        <h1 class="mb-2">Tạo tài khoản</h1>
                         <p class="text-muted small mb-0">Tạo tài khoản để đặt sách mới và theo dõi đơn hàng dễ dàng</p>
                     </div>
 

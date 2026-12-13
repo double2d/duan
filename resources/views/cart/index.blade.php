@@ -6,8 +6,7 @@
     <div class="container py-4">
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
-                <span class="section-pill mb-2"><i class="bi bi-bag-heart me-1"></i>Giỏ hàng của bạn</span>
-                <h2 class="fw-bold mb-0" style="color: var(--ocean-900);">Giỏ Hàng Sách Mới</h2>
+                <h1 class="mb-0">Giỏ hàng của bạn</h1>
             </div>
             <a href="{{ route('books.index') }}" class="btn btn-ocean-outline btn-sm px-3">
                 <i class="bi bi-arrow-left me-1"></i>Tiếp tục chọn sách
@@ -133,10 +132,19 @@
         const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
         const warningBox = document.getElementById('cart-ajax-warning');
 
-        async function syncQty(form, input) {
-            const url = form.getAttribute('action');
+        let quantityQueue = Promise.resolve();
+        let quantityVersion = 0;
+
+        function syncQty(form, input) {
             const qty = Math.max(1, parseInt(input.value || '1', 10));
+            const version = String(++quantityVersion);
+            input.dataset.quantityVersion = version;
             input.value = qty;
+            quantityQueue = quantityQueue.catch(() => {}).then(() => sendQty(form, input, qty, version));
+        }
+
+        async function sendQty(form, input, qty, version) {
+            const url = form.getAttribute('action');
 
             try {
                 const res = await fetch(url, {
@@ -148,11 +156,15 @@
                     },
                     body: JSON.stringify({ quantity: qty })
                 });
-                if (!res.ok) return;
+                if (!res.ok) {
+                    const failure = await res.json().catch(() => ({}));
+                    throw new Error(failure.errors?.quantity?.[0] || 'Không thể cập nhật giỏ hàng. Vui lòng tải lại trang.');
+                }
                 const data = await res.json();
                 if (!data.success) return;
 
-                input.value = data.quantity;
+                input.dataset.savedQty = String(data.quantity);
+                if (input.dataset.quantityVersion === version) input.value = data.quantity;
                 const row = form.closest('tr');
                 if (row) {
                     const subEl = row.querySelector('.js-item-subtotal');
@@ -162,6 +174,9 @@
                 const totalAmtEl = document.getElementById('cart-total-amount');
                 if (totalQtyEl) totalQtyEl.textContent = data.total_quantity;
                 if (totalAmtEl) totalAmtEl.textContent = data.total_formatted;
+                document.querySelectorAll('[data-cart-count]').forEach(el => { el.textContent = data.total_quantity; });
+                document.querySelectorAll('[data-cart-mobile-label]').forEach(el => { el.textContent = `Giỏ hàng (${data.total_quantity})`; });
+                document.dispatchEvent(new CustomEvent('bookstore:cart-updated', { detail: { quantity: data.total_quantity, total: data.total_formatted } }));
 
                 if (warningBox) {
                     if (data.warning) {
@@ -172,12 +187,17 @@
                     }
                 }
             } catch (e) {
-                form.submit();
+                if (input.dataset.quantityVersion === version) input.value = input.dataset.savedQty;
+                if (warningBox) {
+                    warningBox.textContent = e.message || 'Lỗi kết nối. Vui lòng tải lại trang rồi thử lại.';
+                    warningBox.classList.remove('d-none');
+                }
             }
         }
 
         document.querySelectorAll('.cart-qty-form').forEach(form => {
             const input = form.querySelector('.js-qty-input');
+            input.dataset.savedQty = input.value;
             const dec = form.querySelector('.js-qty-dec');
             const inc = form.querySelector('.js-qty-inc');
 

@@ -12,7 +12,7 @@
             <div class="col-md-9 col-lg-7">
                 <div class="p-4 p-lg-5 rounded-5 glass-ocean text-center">
                     <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3 shadow-sm"
-                         style="width: 82px; height: 82px; background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; font-size: 2.6rem;">
+                         style="width: 82px; height: 82px; background:var(--success-wash);color:var(--success); font-size: 2.6rem;">
                         <i class="bi bi-check-lg"></i>
                     </div>
 

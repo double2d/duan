@@ -10,6 +10,8 @@ use App\Models\Supplier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ImportReceiptController extends Controller
 {
@@ -38,7 +40,7 @@ class ImportReceiptController extends Controller
     public function create()
     {
         $suppliers = Supplier::where('is_active', true)->orderBy('name')->get();
-        $books = Book::orderBy('title')->get(['id', 'title', 'price', 'stock_quantity']);
+        $books = Book::orderBy('title')->get(['id', 'title', 'price', 'stock_quantity', 'supplier_id']);
 
         return view('admin.import-receipts.create', compact('suppliers', 'books'));
     }
@@ -46,18 +48,22 @@ class ImportReceiptController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'supplier_id' => ['required', 'exists:suppliers,id'],
+            'supplier_id' => ['required', 'integer', Rule::exists('suppliers', 'id')->where('is_active', true)],
             'note' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.book_id' => ['required', 'exists:books,id'],
-            'items.*.quantity' => ['required', 'integer', 'min:1'],
-            'items.*.import_price' => ['required', 'numeric', 'min:0'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.book_id' => ['required', 'integer', 'distinct', Rule::exists('books', 'id')->where('supplier_id', (int) $request->input('supplier_id'))],
+            'items.*.quantity' => ['required', 'integer', 'between:1,10000'],
+            'items.*.import_price' => ['required', 'numeric', 'between:0,99999999.99'],
         ]);
 
         $receipt = DB::transaction(function () use ($validated) {
             $totalAmount = 0;
             foreach ($validated['items'] as $row) {
                 $totalAmount += (int) $row['quantity'] * (float) $row['import_price'];
+            }
+
+            if ($totalAmount > 9999999999.99) {
+                throw ValidationException::withMessages(['items' => 'Tổng giá trị phiếu nhập vượt giới hạn hỗ trợ.']);
             }
 
             $receipt = ImportReceipt::create([
@@ -88,6 +94,7 @@ class ImportReceiptController extends Controller
     public function show(ImportReceipt $importReceipt)
     {
         $importReceipt->load(['supplier', 'user', 'details.book']);
+
         return view('admin.import-receipts.show', compact('importReceipt'));
     }
 }

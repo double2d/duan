@@ -107,6 +107,12 @@
 @endsection
 
 @push('scripts')
+<template id="supplier-book-options">
+    <option value="">-- Chọn đầu sách --</option>
+    @foreach ($supplier->books as $book)
+        <option value="{{ $book->id }}">{{ $book->title }} (Tồn: {{ $book->stock_quantity }} | Giá bán: {{ number_format($book->price, 0, ',', '.') }}đ)</option>
+    @endforeach
+</template>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const container = document.getElementById('importRowsContainer');
@@ -117,14 +123,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let rowIndex = 1;
 
-    const bookOptionsHtml = `
-        <option value="">-- Chọn đầu sách --</option>
-        @foreach ($supplier->books as $book)
-            <option value="{{ $book->id }}">
-                {{ addslashes($book->title) }} (Tồn: {{ $book->stock_quantity }} | Giá bán: {{ number_format($book->price, 0, ',', '.') }}đ)
-            </option>
-        @endforeach
-    `;
+    const bookOptionsHtml = document.getElementById('supplier-book-options').innerHTML;
 
     function formatCurrency(amount) {
         return new Intl.NumberFormat('vi-VN').format(amount) + ' đ';

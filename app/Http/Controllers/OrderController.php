@@ -44,26 +44,34 @@ class OrderController extends Controller
             'shipping_address.required' => 'Vui lòng nhập địa chỉ giao hàng.',
         ]);
 
-        $cart = Cart::with(['items.book'])->where('user_id', Auth::id())->first();
-        if (! $cart || $cart->items->isEmpty()) {
-            return redirect()->route('cart.index')->with('error', 'Giỏ hàng của bạn đang trống.');
-        }
-
         try {
-            $order = DB::transaction(function () use ($cart, $validated) {
+            $order = DB::transaction(function () use ($validated) {
+                $cart = Cart::where('user_id', Auth::id())->lockForUpdate()->first();
+                if (! $cart) {
+                    return null;
+                }
+                $cart->load('items');
+                if ($cart->items->isEmpty()) {
+                    return null;
+                }
+                $books = Book::whereIn('id', $cart->items->pluck('book_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                 $totalAmount = 0;
 
                 foreach ($cart->items as $item) {
-                    $book = Book::lockForUpdate()->find($item->book_id);
-                    if (! $book || ! $book->is_active || $book->stock_quantity < $item->quantity) {
+                    $book = $books->get($item->book_id);
+                    if (! $book || ! $book->is_active || $item->quantity < 1 || $book->stock_quantity < $item->quantity) {
                         throw new \RuntimeException("Sách \"{$item->book?->title}\" không đủ số lượng tồn kho.");
                     }
                     $unitPrice = $book->sale_price ?? $book->price;
                     $totalAmount += $unitPrice * $item->quantity;
                 }
 
+                if ($totalAmount > 9999999999.99) {
+                    throw new \RuntimeException('Tổng giá trị đơn vượt giới hạn hỗ trợ. Vui lòng giảm số lượng sách.');
+                }
+
                 $order = Order::create([
-                    'order_code' => 'ORD-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5)),
+                    'order_code' => 'ORD-'.now()->format('Ymd').'-'.strtoupper(Str::random(5)),
                     'user_id' => Auth::id(),
                     'customer_name' => $validated['customer_name'],
                     'customer_email' => $validated['customer_email'],
@@ -77,7 +85,7 @@ class OrderController extends Controller
                 ]);
 
                 foreach ($cart->items as $item) {
-                    $book = Book::lockForUpdate()->find($item->book_id);
+                    $book = $books->get($item->book_id);
                     $unitPrice = $book->sale_price ?? $book->price;
 
                     OrderItem::create([
@@ -98,6 +106,10 @@ class OrderController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        if (! $order) {
+            return redirect()->route('cart.index')->with('error', 'Giỏ hàng của bạn đang trống hoặc đơn đã được tạo.');
+        }
+
         if ($order->payment_method === 'banking') {
             return redirect()->route('orders.payment', $order);
         }
@@ -111,6 +123,10 @@ class OrderController extends Controller
             abort(403);
         }
 
+        if ($order->status === 'cancelled' || $order->payment_method !== 'banking') {
+            return redirect()->route('orders.show', $order);
+        }
+
         if ($order->payment_status === 'paid') {
             return redirect()->route('orders.success', $order);
         }
@@ -118,29 +134,34 @@ class OrderController extends Controller
         $bankInfo = [
             'bank_id' => config('services.sepay.bank_id', 'MB'),
             'bank_name' => config('services.sepay.bank_name', 'MB Bank (Ngân hàng Quân Đội)'),
-            'account_no' => config('services.sepay.account_no', '0000858222107'),
-            'account_name' => config('services.sepay.account_name', 'HA TRIEU CHINH'),
+            'account_no' => config('services.sepay.account_no'),
+            'account_name' => config('services.sepay.account_name'),
         ];
 
         $amount = (int) round((float) $order->total_amount);
-        $qrUrl = sprintf(
+        $bankConfigured = filled($bankInfo['account_no']) && filled($bankInfo['account_name']);
+        $qrUrl = $bankConfigured ? sprintf(
             'https://img.vietqr.io/image/%s-%s-compact2.png?amount=%d&addInfo=%s&accountName=%s',
             $bankInfo['bank_id'],
             $bankInfo['account_no'],
             $amount,
             urlencode($order->order_code),
             urlencode($bankInfo['account_name'])
-        );
+        ) : null;
 
-        $sepayConfigured = filled(config('services.sepay.api_token'));
+        $sepayConfigured = $bankConfigured && filled(config('services.sepay.api_token'));
 
-        return view('orders.payment', compact('order', 'bankInfo', 'qrUrl', 'amount', 'sepayConfigured'));
+        return view('orders.payment', compact('order', 'bankInfo', 'qrUrl', 'amount', 'bankConfigured', 'sepayConfigured'));
     }
 
     public function checkPayment(Order $order)
     {
         if ($order->user_id !== Auth::id()) {
             abort(403);
+        }
+
+        if ($order->status === 'cancelled' || $order->payment_method !== 'banking') {
+            return response()->json(['paid' => false, 'configured' => false]);
         }
 
         if ($order->payment_status === 'paid') {
@@ -151,7 +172,8 @@ class OrderController extends Controller
         }
 
         $token = config('services.sepay.api_token');
-        if (blank($token)) {
+        $accountNumber = trim((string) config('services.sepay.account_no'));
+        if (blank($token) || $accountNumber === '') {
             return response()->json([
                 'paid' => false,
                 'configured' => false,
@@ -162,8 +184,9 @@ class OrderController extends Controller
             $response = Http::withToken($token)
                 ->timeout(8)
                 ->get('https://my.sepay.vn/userapi/transactions/list', [
-                    'account_number' => config('services.sepay.account_no'),
-                    'limit' => 20,
+                    'account_number' => $accountNumber,
+                    'transaction_date_min' => $order->created_at->format('Y-m-d'),
+                    'limit' => 100,
                 ]);
 
             if ($response->successful()) {
@@ -172,14 +195,37 @@ class OrderController extends Controller
                 $requiredAmount = (float) $order->total_amount;
 
                 foreach ($transactions as $tx) {
+                    if (! is_array($tx)) {
+                        continue;
+                    }
                     $amountIn = (float) ($tx['amount_in'] ?? 0);
                     $content = strtoupper(preg_replace('/[^A-Z0-9]/i', '', (string) ($tx['transaction_content'] ?? '')));
+                    $transactionId = (string) ($tx['id'] ?? '');
 
-                    if ($amountIn >= $requiredAmount && $targetCode !== '' && str_contains($content, $targetCode)) {
-                        $order->update([
-                            'payment_status' => 'paid',
-                            'status' => $order->status === 'pending' ? 'confirmed' : $order->status,
-                        ]);
+                    if ($transactionId !== '' && (string) ($tx['account_number'] ?? '') === $accountNumber && $amountIn >= $requiredAmount && $targetCode !== '' && str_contains($content, $targetCode)) {
+                        $paid = DB::transaction(function () use ($order, $transactionId): bool {
+                            $locked = Order::lockForUpdate()->findOrFail($order->id);
+                            if ($locked->status === 'cancelled' || $locked->payment_method !== 'banking') {
+                                return false;
+                            }
+                            if ($locked->payment_status === 'paid') {
+                                return true;
+                            }
+                            if (Order::where('payment_transaction_id', $transactionId)->where('id', '!=', $locked->id)->exists()) {
+                                return false;
+                            }
+                            $locked->update([
+                                'payment_status' => 'paid',
+                                'payment_transaction_id' => $transactionId,
+                                'status' => $locked->status === 'pending' ? 'confirmed' : $locked->status,
+                            ]);
+
+                            return true;
+                        });
+
+                        if (! $paid) {
+                            continue;
+                        }
 
                         return response()->json([
                             'paid' => true,
@@ -207,23 +253,23 @@ class OrderController extends Controller
             abort(403);
         }
 
-        if ($order->status === 'cancelled') {
-            return redirect()->route('orders.show', $order)->with('error', 'Đơn hàng này đã bị hủy.');
+        $this->checkPayment($order);
+        $order->refresh();
+        if ($order->payment_status === 'paid' && $order->status !== 'cancelled') {
+            return redirect()->route('orders.success', $order)->with('success', 'Đã đối soát thanh toán thành công.');
         }
 
-        $order->update([
-            'payment_status' => 'paid',
-            'status' => $order->status === 'pending' ? 'confirmed' : $order->status,
-        ]);
-
-        return redirect()->route('orders.success', $order)
-            ->with('success', 'Xác nhận thanh toán chuyển khoản thành công!');
+        return redirect()->route('orders.show', $order)->with('error', 'Chưa xác minh được giao dịch chuyển khoản. Đơn hàng vẫn chưa được đánh dấu thanh toán.');
     }
 
     public function success(Order $order)
     {
         if ($order->user_id !== Auth::id()) {
             abort(403);
+        }
+
+        if ($order->status === 'cancelled') {
+            return redirect()->route('orders.show', $order);
         }
 
         $order->load(['items.book']);
@@ -264,17 +310,23 @@ class OrderController extends Controller
             abort(403);
         }
 
-        if ($order->status !== 'pending') {
-            return back()->with('error', 'Chỉ có thể hủy đơn hàng đang ở trạng thái chờ xác nhận.');
-        }
-
-        DB::transaction(function () use ($order) {
+        $cancelled = DB::transaction(function () use ($order): bool {
+            $order = Order::lockForUpdate()->findOrFail($order->id);
+            if ($order->status !== 'pending') {
+                return false;
+            }
             $order->load('items');
             foreach ($order->items as $item) {
                 Book::where('id', $item->book_id)->increment('stock_quantity', $item->quantity);
             }
             $order->update(['status' => 'cancelled']);
+
+            return true;
         });
+
+        if (! $cancelled) {
+            return back()->with('error', 'Chỉ có thể hủy đơn hàng đang ở trạng thái chờ xác nhận.');
+        }
 
         return back()->with('success', "Đã hủy đơn hàng {$order->order_code}.");
     }
@@ -285,41 +337,45 @@ class OrderController extends Controller
             abort(403);
         }
 
-        $order->load('items.book');
-        $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
-        $addedCount = 0;
-        $skipped = [];
+        return DB::transaction(function () use ($order) {
+            $order->load('items.book');
+            $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
+            $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
+            $addedCount = 0;
+            $skipped = [];
 
-        foreach ($order->items as $oldItem) {
-            $book = $oldItem->book;
-            if (! $book || ! $book->is_active || $book->stock_quantity < 1) {
-                $skipped[] = $book?->title ?? 'Sách không còn tồn tại';
-                continue;
+            foreach ($order->items as $oldItem) {
+                $book = $oldItem->book;
+                if (! $book || ! $book->is_active || $book->stock_quantity < 1) {
+                    $skipped[] = $book?->title ?? 'Sách không còn tồn tại';
+
+                    continue;
+                }
+
+                $cartItem = $cart->items()->where('book_id', $book->id)->first();
+                $newQty = min($book->stock_quantity, ($cartItem?->quantity ?? 0) + $oldItem->quantity);
+
+                if ($cartItem) {
+                    $cartItem->update(['quantity' => $newQty]);
+                } else {
+                    $cart->items()->create([
+                        'book_id' => $book->id,
+                        'quantity' => $newQty,
+                    ]);
+                }
+                $addedCount++;
             }
 
-            $cartItem = $cart->items()->where('book_id', $book->id)->first();
-            $newQty = min($book->stock_quantity, ($cartItem?->quantity ?? 0) + $oldItem->quantity);
-
-            if ($cartItem) {
-                $cartItem->update(['quantity' => $newQty]);
-            } else {
-                $cart->items()->create([
-                    'book_id' => $book->id,
-                    'quantity' => $newQty,
-                ]);
+            if ($addedCount === 0) {
+                return back()->with('error', 'Các sách trong đơn này hiện đã hết hàng hoặc ngừng kinh doanh.');
             }
-            $addedCount++;
-        }
 
-        if ($addedCount === 0) {
-            return back()->with('error', 'Các sách trong đơn này hiện đã hết hàng hoặc ngừng kinh doanh.');
-        }
+            $message = "Đã thêm {$addedCount} đầu sách từ đơn {$order->order_code} vào giỏ hàng.";
+            if (! empty($skipped)) {
+                $message .= ' (Bỏ qua do hết hàng: '.implode(', ', $skipped).')';
+            }
 
-        $message = "Đã thêm {$addedCount} đầu sách từ đơn {$order->order_code} vào giỏ hàng.";
-        if (! empty($skipped)) {
-            $message .= ' (Bỏ qua do hết hàng: ' . implode(', ', $skipped) . ')';
-        }
-
-        return redirect()->route('cart.index')->with('success', $message);
+            return redirect()->route('cart.index')->with('success', $message);
+        });
     }
 }

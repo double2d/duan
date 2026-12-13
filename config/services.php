@@ -39,8 +39,8 @@ return [
         'api_token' => env('SEPAY_API_TOKEN'),
         'bank_id' => env('SEPAY_BANK_ID', 'MB'),
         'bank_name' => env('SEPAY_BANK_NAME', 'MB Bank (Ngân hàng Quân Đội)'),
-        'account_no' => env('SEPAY_ACCOUNT_NO', '0000858222107'),
-        'account_name' => env('SEPAY_ACCOUNT_NAME', 'HA TRIEU CHINH'),
+        'account_no' => env('SEPAY_ACCOUNT_NO'),
+        'account_name' => env('SEPAY_ACCOUNT_NAME'),
     ],
 
 ];

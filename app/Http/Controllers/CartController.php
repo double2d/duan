@@ -7,6 +7,8 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CartController extends Controller
 {
@@ -14,10 +16,12 @@ class CartController extends Controller
     {
         if (Auth::check()) {
             $cart = Cart::where('user_id', Auth::id())->first();
+
             return $cart ? (int) $cart->items()->sum('quantity') : 0;
         }
 
         $sessionCart = session('cart', []);
+
         return (int) array_sum(array_column($sessionCart, 'quantity'));
     }
 
@@ -32,26 +36,28 @@ class CartController extends Controller
             return;
         }
 
-        $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
+        DB::transaction(function () use ($sessionCart): void {
+            $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
+            $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
+            foreach ($sessionCart as $bookId => $row) {
+                $book = Book::find($bookId);
+                if (! $book || ! $book->is_active || $book->stock_quantity < 1) {
+                    continue;
+                }
 
-        foreach ($sessionCart as $bookId => $row) {
-            $book = Book::find($bookId);
-            if (! $book || ! $book->is_active || $book->stock_quantity < 1) {
-                continue;
+                $item = $cart->items()->where('book_id', $bookId)->first();
+                $newQty = min($book->stock_quantity, ($item?->quantity ?? 0) + (int) ($row['quantity'] ?? 1));
+
+                if ($item) {
+                    $item->update(['quantity' => $newQty]);
+                } else {
+                    $cart->items()->create([
+                        'book_id' => $bookId,
+                        'quantity' => $newQty,
+                    ]);
+                }
             }
-
-            $item = $cart->items()->where('book_id', $bookId)->first();
-            $newQty = min($book->stock_quantity, ($item?->quantity ?? 0) + (int) ($row['quantity'] ?? 1));
-
-            if ($item) {
-                $item->update(['quantity' => $newQty]);
-            } else {
-                $cart->items()->create([
-                    'book_id' => $bookId,
-                    'quantity' => $newQty,
-                ]);
-            }
-        }
+        });
 
         session()->forget('cart');
     }
@@ -76,6 +82,7 @@ class CartController extends Controller
                     if (! $book) {
                         return null;
                     }
+
                     return (object) [
                         'id' => $bookId,
                         'book_id' => $bookId,
@@ -100,8 +107,8 @@ class CartController extends Controller
             }
 
             if (isset($trackedPrices[$book->id]) && (float) $trackedPrices[$book->id] !== $unitPrice) {
-                $oldFormatted = number_format((float) $trackedPrices[$book->id], 0, ',', '.') . 'đ';
-                $newFormatted = number_format($unitPrice, 0, ',', '.') . 'đ';
+                $oldFormatted = number_format((float) $trackedPrices[$book->id], 0, ',', '.').'đ';
+                $newFormatted = number_format($unitPrice, 0, ',', '.').'đ';
                 $warnings[] = "Giá sách \"{$book->title}\" đã thay đổi từ {$oldFormatted} thành {$newFormatted}.";
             }
             $trackedPrices[$book->id] = $unitPrice;
@@ -117,25 +124,33 @@ class CartController extends Controller
     public function add(Request $request, Book $book)
     {
         if (! $book->is_active || $book->stock_quantity < 1) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Sách này hiện đã hết hàng.'], 422);
+            }
+
             return back()->with('error', 'Sách này hiện đã hết hàng.');
         }
 
-        $quantity = max(1, (int) $request->input('quantity', 1));
+        $validated = $request->validate(['quantity' => ['sometimes', 'integer', 'between:1,100000'], 'buy_now' => ['sometimes', 'boolean']]);
+        $quantity = (int) ($validated['quantity'] ?? 1);
 
         if (Auth::check()) {
-            $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
-            $item = $cart->items()->where('book_id', $book->id)->first();
-            $currentQty = $item?->quantity ?? 0;
-            $newQty = min($book->stock_quantity, $currentQty + $quantity);
+            DB::transaction(function () use ($book, $quantity): void {
+                $cart = Cart::firstOrCreate(['user_id' => Auth::id()]);
+                $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
+                $item = $cart->items()->where('book_id', $book->id)->first();
+                $currentQty = $item?->quantity ?? 0;
+                $newQty = min($book->stock_quantity, $currentQty + $quantity);
 
-            if ($item) {
-                $item->update(['quantity' => $newQty]);
-            } else {
-                $cart->items()->create([
-                    'book_id' => $book->id,
-                    'quantity' => $newQty,
-                ]);
-            }
+                if ($item) {
+                    $item->update(['quantity' => $newQty]);
+                } else {
+                    $cart->items()->create([
+                        'book_id' => $book->id,
+                        'quantity' => $newQty,
+                    ]);
+                }
+            });
         } else {
             $sessionCart = session('cart', []);
             $currentQty = $sessionCart[$book->id]['quantity'] ?? 0;
@@ -149,6 +164,14 @@ class CartController extends Controller
         $trackedPrices[$book->id] = (float) ($book->sale_price ?? $book->price);
         session(['cart_prices' => $trackedPrices]);
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'total_quantity' => self::getCartCount(),
+                'message' => "Giỏ hàng đã cập nhật: {$book->title}.",
+            ]);
+        }
+
         if ($request->boolean('buy_now')) {
             return redirect()->route('cart.index')->with('success', "Đã thêm \"{$book->title}\" vào giỏ hàng.");
         }
@@ -158,77 +181,90 @@ class CartController extends Controller
 
     public function update(Request $request, int $itemId)
     {
-        $quantity = max(1, (int) $request->input('quantity', 1));
-        $appliedQty = $quantity;
-        $itemSubtotal = 0;
-        $warning = null;
+        $validated = $request->validate(['quantity' => ['required', 'integer', 'between:1,100000']]);
+        $quantity = (int) $validated['quantity'];
 
-        if (Auth::check()) {
-            $cart = Cart::where('user_id', Auth::id())->firstOrFail();
-            $item = $cart->items()->with('book')->where('id', $itemId)->firstOrFail();
-            $maxStock = max(1, $item->book->stock_quantity);
-            $appliedQty = min($quantity, $maxStock);
-            if ($quantity > $maxStock) {
-                $warning = "Chỉ còn {$maxStock} cuốn trong kho.";
-            }
-            $item->update(['quantity' => $appliedQty]);
+        return DB::transaction(function () use ($request, $itemId, $quantity) {
+            $appliedQty = $quantity;
+            $itemSubtotal = 0;
+            $warning = null;
 
-            $unitPrice = (float) ($item->book->sale_price ?? $item->book->price);
-            $itemSubtotal = $unitPrice * $appliedQty;
-
-            $cart->load('items.book');
-            $total = $cart->items->sum(fn ($i) => ($i->book ? ($i->book->sale_price ?? $i->book->price) * $i->quantity : 0));
-            $totalQty = (int) $cart->items->sum('quantity');
-        } else {
-            $sessionCart = session('cart', []);
-            if (isset($sessionCart[$itemId])) {
-                $book = Book::find($itemId);
-                $maxStock = $book ? max(1, $book->stock_quantity) : $quantity;
+            if (Auth::check()) {
+                $cart = Cart::where('user_id', Auth::id())->lockForUpdate()->firstOrFail();
+                $item = $cart->items()->with('book')->where('id', $itemId)->firstOrFail();
+                if (! $item->book || ! $item->book->is_active || $item->book->stock_quantity < 1) {
+                    throw ValidationException::withMessages(['quantity' => 'Sách đã hết hàng hoặc ngừng kinh doanh.']);
+                }
+                $maxStock = $item->book->stock_quantity;
                 $appliedQty = min($quantity, $maxStock);
-                if ($book && $quantity > $maxStock) {
+                if ($quantity > $maxStock) {
                     $warning = "Chỉ còn {$maxStock} cuốn trong kho.";
                 }
-                $sessionCart[$itemId]['quantity'] = $appliedQty;
-                session(['cart' => $sessionCart]);
+                $item->update(['quantity' => $appliedQty]);
 
-                if ($book) {
-                    $itemSubtotal = (float) ($book->sale_price ?? $book->price) * $appliedQty;
+                $unitPrice = (float) ($item->book->sale_price ?? $item->book->price);
+                $itemSubtotal = $unitPrice * $appliedQty;
+
+                $cart->load('items.book');
+                $total = $cart->items->sum(fn ($i) => ($i->book ? ($i->book->sale_price ?? $i->book->price) * $i->quantity : 0));
+                $totalQty = (int) $cart->items->sum('quantity');
+            } else {
+                $sessionCart = session('cart', []);
+                abort_unless(isset($sessionCart[$itemId]), 404);
+                if (isset($sessionCart[$itemId])) {
+                    $book = Book::find($itemId);
+                    if (! $book || ! $book->is_active || $book->stock_quantity < 1) {
+                        throw ValidationException::withMessages(['quantity' => 'Sách đã hết hàng hoặc ngừng kinh doanh.']);
+                    }
+                    $maxStock = $book->stock_quantity;
+                    $appliedQty = min($quantity, $maxStock);
+                    if ($book && $quantity > $maxStock) {
+                        $warning = "Chỉ còn {$maxStock} cuốn trong kho.";
+                    }
+                    $sessionCart[$itemId]['quantity'] = $appliedQty;
+                    session(['cart' => $sessionCart]);
+
+                    if ($book) {
+                        $itemSubtotal = (float) ($book->sale_price ?? $book->price) * $appliedQty;
+                    }
+                }
+
+                $books = Book::whereIn('id', array_keys($sessionCart))->get()->keyBy('id');
+                $total = 0;
+                $totalQty = 0;
+                foreach ($sessionCart as $bId => $row) {
+                    $b = $books->get($bId);
+                    if ($b) {
+                        $total += ($b->sale_price ?? $b->price) * (int) $row['quantity'];
+                        $totalQty += (int) $row['quantity'];
+                    }
                 }
             }
 
-            $books = Book::whereIn('id', array_keys($sessionCart))->get()->keyBy('id');
-            $total = 0;
-            $totalQty = 0;
-            foreach ($sessionCart as $bId => $row) {
-                $b = $books->get($bId);
-                if ($b) {
-                    $total += ($b->sale_price ?? $b->price) * (int) $row['quantity'];
-                    $totalQty += (int) $row['quantity'];
-                }
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'quantity' => $appliedQty,
+                    'item_subtotal_formatted' => number_format((float) $itemSubtotal, 0, ',', '.').'đ',
+                    'total_formatted' => number_format((float) $total, 0, ',', '.').'đ',
+                    'total_quantity' => $totalQty,
+                    'warning' => $warning,
+                ]);
             }
-        }
 
-        if ($request->expectsJson()) {
-            return response()->json([
-                'success' => true,
-                'quantity' => $appliedQty,
-                'item_subtotal_formatted' => number_format((float) $itemSubtotal, 0, ',', '.') . 'đ',
-                'total_formatted' => number_format((float) $total, 0, ',', '.') . 'đ',
-                'total_quantity' => $totalQty,
-                'warning' => $warning,
-            ]);
-        }
-
-        return back()->with('success', $warning ?? 'Đã cập nhật số lượng giỏ hàng.');
+            return back()->with('success', $warning ?? 'Đã cập nhật số lượng giỏ hàng.');
+        });
     }
 
     public function remove(int $itemId)
     {
         if (Auth::check()) {
-            $cart = Cart::where('user_id', Auth::id())->first();
-            if ($cart) {
-                CartItem::where('cart_id', $cart->id)->where('id', $itemId)->delete();
-            }
+            DB::transaction(function () use ($itemId): void {
+                $cart = Cart::where('user_id', Auth::id())->lockForUpdate()->first();
+                if ($cart) {
+                    CartItem::where('cart_id', $cart->id)->where('id', $itemId)->delete();
+                }
+            });
         } else {
             $sessionCart = session('cart', []);
             unset($sessionCart[$itemId]);

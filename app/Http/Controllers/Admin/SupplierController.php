@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SupplierController extends Controller
@@ -79,12 +80,12 @@ class SupplierController extends Controller
     {
         $booksCount = $supplier->books()->count();
 
-        if ($booksCount > 0) {
+        if ($booksCount > 0 || $supplier->importReceipts()->exists()) {
             $supplier->update(['is_active' => false]);
 
             return redirect()
                 ->route('admin.suppliers.index')
-                ->with('success', "Nhà cung cấp \"{$supplier->name}\" đang có {$booksCount} đầu sách trong hệ thống nên đã được chuyển sang trạng thái Ngừng hợp tác để bảo toàn dữ liệu.");
+                ->with('success', "Nhà cung cấp \"{$supplier->name}\" có sách hoặc lịch sử nhập kho nên được chuyển sang Ngừng hợp tác để bảo toàn dữ liệu.");
         }
 
         $supplier->delete();
@@ -149,9 +150,13 @@ class SupplierController extends Controller
 
     public function processImport(Request $request, Supplier $supplier): RedirectResponse
     {
+        if (! $supplier->is_active) {
+            return back()->with('error', 'Nhà cung cấp đã ngừng hợp tác, không thể nhập kho.');
+        }
+
         $validated = $request->validate([
             'note' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.book_id' => [
                 'required',
                 'integer',
@@ -159,7 +164,7 @@ class SupplierController extends Controller
                 'exists:books,id',
             ],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:10000'],
-            'items.*.import_price' => ['required', 'numeric', 'min:1000'],
+            'items.*.import_price' => ['required', 'numeric', 'between:1000,99999999.99'],
         ], [
             'items.required' => 'Vui lòng chọn ít nhất 1 đầu sách để nhập kho.',
             'items.*.book_id.required' => 'Vui lòng chọn đầu sách.',
@@ -185,6 +190,10 @@ class SupplierController extends Controller
 
             foreach ($validated['items'] as $item) {
                 $totalAmount += ((int) $item['quantity']) * ((float) $item['import_price']);
+            }
+
+            if ($totalAmount > 9999999999.99) {
+                throw ValidationException::withMessages(['items' => 'Tổng giá trị phiếu nhập vượt giới hạn hỗ trợ.']);
             }
 
             $receipt = ImportReceipt::create([

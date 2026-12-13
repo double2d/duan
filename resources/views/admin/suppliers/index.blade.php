@@ -194,6 +194,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const status = statusSelect.value;
 
         const params = new URLSearchParams({ keyword, status });
+        if (keyword === '' && status === '') {
+            window.location.href = @json(route('admin.suppliers.index'));
+            return;
+        }
 
         try {
             const response = await fetch(`${searchUrl}?${params.toString()}`, {

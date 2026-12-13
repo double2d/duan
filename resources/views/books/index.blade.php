@@ -3,10 +3,9 @@
 @section('title', 'Tủ Sách Mới — Sóng Xanh Books')
 
 @section('content')
-    <div class="hero-ocean py-4 mb-4 border-bottom" style="border-color: var(--ocean-200) !important;">
+    <div class="hero-ocean mb-4">
         <div class="container">
-            <span class="section-pill mb-2"><i class="bi bi-journal-text me-1"></i>Tủ sách chính hãng</span>
-            <h1 class="fw-bold mb-1" style="color: var(--ocean-900);">Tất Cả Sách Mới</h1>
+            <h1 class="fw-bold mb-2">Khám phá kho sách</h1>
             <p class="text-muted mb-0">Tìm kiếm và lọc sách theo thể loại, thẻ xu hướng, nhà xuất bản và mức giá.</p>
         </div>
     </div>
@@ -14,8 +13,10 @@
     <div class="container pb-5">
         <div class="row g-4">
             {{-- Sidebar bộ lọc --}}
-            <div class="col-lg-3">
-                <form action="{{ route('books.index') }}" method="GET" class="p-4 rounded-4 bg-white shadow-sm border" style="border-color: var(--ocean-100) !important;">
+            <div class="col-xl-3 col-lg-4">
+                <details class="catalog-filter-panel" open>
+                    <summary><span><i class="bi bi-funnel me-2" aria-hidden="true"></i>Bộ lọc tìm kiếm</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+                <form action="{{ route('books.index') }}" method="GET" class="p-3 rounded-4 bg-white border">
                     <h6 class="fw-bold mb-3" style="color: var(--ocean-900);">
                         <i class="bi bi-funnel me-2 text-primary"></i>Bộ lọc tìm kiếm
                     </h6>
@@ -101,10 +102,11 @@
                         </a>
                     </div>
                 </form>
+                </details>
             </div>
 
             {{-- Danh sách sách --}}
-            <div class="col-lg-9">
+            <div class="col-xl-9 col-lg-8">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
                     <span class="text-muted small">
                         Tìm thấy <strong>{{ $books->total() }}</strong> cuốn sách
@@ -119,9 +121,9 @@
                         <a href="{{ route('books.index') }}" class="btn btn-ocean btn-sm px-4">Xem tất cả sách</a>
                     </div>
                 @else
-                    <div class="row g-4">
+                    <div class="catalog-grid">
                         @foreach ($books as $book)
-                            <div class="col-6 col-md-4">
+                            <div>
                                 @include('components.book-card', ['book' => $book])
                             </div>
                         @endforeach

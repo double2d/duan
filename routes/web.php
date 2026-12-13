@@ -29,9 +29,9 @@ Route::get('/books/{slug}', [BookController::class, 'show'])->name('books.show')
 
 // Cart (hỗ trợ cả khách vãng lai qua session và tài khoản qua DB)
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
-Route::post('/cart/add/{book}', [CartController::class, 'add'])->name('cart.add');
-Route::patch('/cart/update/{itemId}', [CartController::class, 'update'])->name('cart.update');
-Route::delete('/cart/remove/{itemId}', [CartController::class, 'remove'])->name('cart.remove');
+Route::post('/cart/add/{book}', [CartController::class, 'add'])->block(10, 10)->name('cart.add');
+Route::patch('/cart/update/{itemId}', [CartController::class, 'update'])->block(10, 10)->name('cart.update');
+Route::delete('/cart/remove/{itemId}', [CartController::class, 'remove'])->block(10, 10)->name('cart.remove');
 
 // Authentication
 Route::get('/login', function () {
@@ -40,16 +40,17 @@ Route::get('/login', function () {
             ? redirect()->route('admin.suppliers.index')
             : redirect()->route('home');
     }
+
     return view('auth.login');
 })->name('login');
 
 Route::post('/login', function (Request $request) {
     $credentials = $request->validate([
         'email' => ['required', 'email'],
-        'password' => ['required'],
+        'password' => ['required', 'string', 'max:1024'],
     ]);
 
-    if (Auth::attempt($credentials, true)) {
+    if (Auth::attempt([...$credentials, 'is_active' => true], true)) {
         $request->session()->regenerate();
         CartController::mergeSessionCart();
 
@@ -63,12 +64,13 @@ Route::post('/login', function (Request $request) {
     return back()->withErrors([
         'email' => 'Thông tin đăng nhập không chính xác.',
     ])->onlyInput('email');
-})->name('login.post');
+})->middleware('throttle:6,1')->name('login.post');
 
 Route::get('/register', function () {
     if (Auth::check()) {
         return redirect()->route('home');
     }
+
     return view('auth.register');
 })->name('register');
 
@@ -78,13 +80,14 @@ Route::post('/register', function (Request $request) {
         'email' => ['required', 'email', 'max:255', 'unique:users,email'],
         'phone' => ['nullable', 'string', 'max:20'],
         'address' => ['nullable', 'string', 'max:500'],
-        'password' => ['required', 'string', 'min:6', 'confirmed'],
+        'password' => ['required', 'string', 'min:6', 'confirmed', 'regex:/^[^\x00]{0,72}$/sD'],
     ], [
         'name.required' => 'Vui lòng nhập họ tên.',
         'email.required' => 'Vui lòng nhập email.',
         'email.unique' => 'Email này đã được đăng ký.',
         'password.min' => 'Mật khẩu tối thiểu 6 ký tự.',
         'password.confirmed' => 'Xác nhận mật khẩu không khớp.',
+        'password.regex' => 'Mật khẩu quá dài hoặc chứa ký tự không hợp lệ.',
     ]);
 
     $user = User::create([
@@ -102,12 +105,13 @@ Route::post('/register', function (Request $request) {
     CartController::mergeSessionCart();
 
     return redirect()->route('home')->with('success', 'Đăng ký tài khoản thành công!');
-})->name('register.post');
+})->middleware('throttle:5,1')->name('register.post');
 
 Route::post('/logout', function (Request $request) {
     Auth::logout();
     $request->session()->invalidate();
     $request->session()->regenerateToken();
+
     return redirect()->route('home');
 })->name('logout');
 
@@ -116,16 +120,16 @@ Route::middleware('auth')->group(function () {
     Route::post('/books/{book}/reviews', [BookController::class, 'storeReview'])->name('books.reviews.store');
 
     Route::get('/checkout', [OrderController::class, 'checkout'])->name('checkout');
-    Route::post('/checkout', [OrderController::class, 'placeOrder'])->name('checkout.place');
+    Route::post('/checkout', [OrderController::class, 'placeOrder'])->block(10, 10)->name('checkout.place');
 
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::get('/orders/{order}/payment', [OrderController::class, 'payment'])->name('orders.payment');
-    Route::get('/orders/{order}/check-payment', [OrderController::class, 'checkPayment'])->name('orders.checkPayment');
-    Route::post('/orders/{order}/confirm-payment', [OrderController::class, 'confirmPayment'])->name('orders.confirmPayment');
+    Route::get('/orders/{order}/check-payment', [OrderController::class, 'checkPayment'])->middleware('throttle:30,1')->name('orders.checkPayment');
+    Route::post('/orders/{order}/confirm-payment', [OrderController::class, 'confirmPayment'])->middleware('throttle:6,1')->name('orders.confirmPayment');
     Route::get('/orders/{order}/success', [OrderController::class, 'success'])->name('orders.success');
     Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
-    Route::post('/orders/{order}/reorder', [OrderController::class, 'reorder'])->name('orders.reorder');
+    Route::post('/orders/{order}/reorder', [OrderController::class, 'reorder'])->block(10, 10)->name('orders.reorder');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');

@@ -89,11 +89,12 @@ class BookController extends Controller
             ->get(['id', 'title', 'slug', 'author', 'price', 'sale_price'])
             ->map(function ($book) {
                 $final = $book->sale_price ?? $book->price;
+
                 return [
                     'title' => $book->title,
                     'author' => $book->author,
                     'url' => route('books.show', $book->slug),
-                    'price' => number_format((float) $final, 0, ',', '.') . 'đ',
+                    'price' => number_format((float) $final, 0, ',', '.').'đ',
                 ];
             });
 
@@ -123,7 +124,7 @@ class BookController extends Controller
             ->get();
 
         $canReview = Auth::check() && $this->hasPurchasedBook(Auth::id(), $book->id);
-        $hasReviewed = Auth::check() && $book->reviews->contains('user_id', Auth::id());
+        $hasReviewed = Auth::check() && Review::where('book_id', $book->id)->where('user_id', Auth::id())->exists();
 
         return view('books.show', compact('book', 'avgRating', 'relatedBooks', 'canReview', 'hasReviewed'));
     }

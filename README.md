@@ -1,37 +1,45 @@
-# Đồ Án Nhóm: Website Bán Sách (Laravel)
+# Sóng Xanh Books
 
-## 1. Phân công công việc nhóm (3 thành viên)
-1. **Thành viên 1:** Thiết kế & khởi tạo toàn bộ Cơ sở dữ liệu (Migrations, Models, Relationships, Factories, Seeders) + Phân hệ Quản lý Nhà cung cấp sách & Nhập kho (`/admin/suppliers`).
-2. **Thành viên 2:** Giao diện và chức năng của Admin (Quản lý Danh mục, Sách, Đơn hàng, Người dùng, Đánh giá) + Slide PPT.
-3. **Thành viên 3:** Giao diện và chức năng của User/Khách hàng (Trang chủ, Chi tiết sách, Giỏ hàng, Đặt hàng, Đánh giá sao, Hồ sơ cá nhân) + Báo cáo Word.
+Website bán sách tiếng Việt bằng Laravel, có giao diện khách hàng và trang quản trị, chế độ sáng/tối và animation hỗ trợ giảm chuyển động.
 
----
+## Chức năng
 
-## 2. Hướng dẫn cài đặt cho các thành viên trong nhóm
+- Tìm kiếm, lọc sách, xem bìa và thông tin sách.
+- Giỏ hàng cập nhật trực tiếp, đặt hàng, theo dõi đơn, đánh giá và hồ sơ cá nhân.
+- Quản lý sách, danh mục, nhãn, nhà cung cấp, nhập kho, đơn hàng, người dùng và báo cáo.
+- Thanh toán COD và kiểm tra chuyển khoản SePay khi đã cấu hình.
+
+## Cài đặt
+
+Cần PHP 8.3 trở lên, Composer, Node.js, npm và MySQL. Có thể dùng SQLite để chạy cục bộ.
 
 ```bash
 # 1. Clone dự án về máy
-git clone https://github.com/double2d/duan.git
-cd duan
+git clone https://github.com/lethihuyennhung/php.git
+cd php
 
 # 2. Cài đặt thư viện PHP
 composer install
+npm ci
 
 # 3. Tạo file môi trường và khóa ứng dụng
 cp .env.example .env
 php artisan key:generate
 
-# 4. Tạo database MySQL tên là `bookstore` (hoặc import file `database/bookstore.sql`) và chạy Migration + Seeder
+# 4. Cập nhật thông tin kết nối database trong .env, tạo database và chạy migration
 mysql -u root -e "CREATE DATABASE IF NOT EXISTS bookstore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-php artisan migrate:fresh --seed
+php artisan migrate --seed
+npm run build
 
 # 5. Chạy server
 php artisan serve
 ```
 
----
+Trên PowerShell, dùng `Copy-Item .env.example .env` thay cho `cp` nếu cần. Khi dùng SQLite, tạo file `database/database.sqlite`, đặt `DB_CONNECTION=sqlite` và `DB_DATABASE` thành đường dẫn tuyệt đối tới file này trước khi chạy migration.
 
-## 3. Tài khoản đăng nhập mẫu (Đã tạo sẵn qua Seeder)
+Mở `http://127.0.0.1:8000`. Không đưa `.env` hoặc database cục bộ lên Git.
+
+## Tài khoản dùng thử
 
 | Vai trò | Email | Mật khẩu |
 | :--- | :--- | :--- |
@@ -39,9 +47,20 @@ php artisan serve
 | **Khách hàng 1 (User)** | `user@bookstore.vn` | `password123` |
 | **Khách hàng 2 (User)** | `minhanh@gmail.com` | `password123` |
 
----
+Danh mục seed có 30 đầu sách kèm bìa và thông tin tham khảo. Giá, tồn kho, số liệu và đơn hàng dùng để minh họa. Đổi mật khẩu tài khoản mẫu trước khi triển khai thực tế.
 
-## 4. Cấu trúc 12 Bảng Database đã khởi tạo sẵn
+## Kiểm thử
+
+```bash
+php artisan test
+npm run build
+```
+
+## Thanh toán chuyển khoản
+
+Điền `SEPAY_API_TOKEN`, `SEPAY_BANK_ID`, `SEPAY_BANK_NAME`, `SEPAY_ACCOUNT_NO` và `SEPAY_ACCOUNT_NAME` trong `.env`. Khi chưa cấu hình, trang thanh toán không tạo mã QR. Khóa API chỉ được sử dụng phía máy chủ.
+
+## Dữ liệu
 - `users`: Tài khoản Admin & Khách hàng (`is_admin`, `is_active`, `phone`, `address`, `avatar`)
 - `suppliers`: Nhà cung cấp / Nhà xuất bản sách
 - `categories`: Thể loại sách

@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class UserController extends Controller
 {
@@ -34,6 +36,7 @@ class UserController extends Controller
     public function show(User $user)
     {
         $orders = $user->orders()->with('items')->latest()->paginate(10);
+
         return view('admin.users.show', compact('user', 'orders'));
     }
 
@@ -56,18 +59,23 @@ class UserController extends Controller
         }
 
         $user->update(['is_admin' => ! $user->is_admin]);
+
         return back()->with('success', "Đã cập nhật quyền cho {$user->email}.");
     }
 
     public function resetPassword(Request $request, User $user)
     {
         $validated = $request->validate([
-            'new_password' => ['required', 'string', 'min:6'],
+            'new_password' => ['required', 'string', 'min:6', 'regex:/^[^\x00]{0,72}$/sD'],
         ], [
             'new_password.min' => 'Mật khẩu mới tối thiểu 6 ký tự.',
+            'new_password.regex' => 'Mật khẩu quá dài hoặc chứa ký tự không hợp lệ.',
         ]);
 
-        $user->update(['password' => Hash::make($validated['new_password'])]);
+        $user->update(['password' => Hash::make($validated['new_password']), 'remember_token' => Str::random(60)]);
+        if (config('session.driver') === 'database') {
+            DB::table('sessions')->where('user_id', $user->id)->where('id', '!=', $request->session()->getId())->delete();
+        }
 
         return back()->with('success', "Đã đặt lại mật khẩu cho {$user->email}.");
     }
