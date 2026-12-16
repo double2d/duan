@@ -30,8 +30,16 @@
             {{-- Cột trái: Ảnh bìa lớn --}}
             <div class="col-md-5 col-lg-5">
                 <div class="p-3 rounded-4 glass-ocean">
-                    <div class="book-cover-box book-detail-cover rounded-3">
-                        @include('components.book-cover', ['book' => $book])
+                    <div class="book-cover-box rounded-3 shadow-sm">
+                        @if ($book->cover_image)
+                            <img src="{{ $book->cover_image }}" alt="{{ $book->title }}">
+                        @else
+                            <div class="text-center p-4 d-flex flex-column align-items-center justify-content-center h-100 w-100" style="background: linear-gradient(155deg, #bae6fd 0%, #e0f2fe 55%, #f0f9ff 100%);">
+                                <i class="bi bi-journal-bookmark-fill mb-3" style="font-size: 4.5rem; color: #0284c7;"></i>
+                                <h4 class="font-editorial fw-bold text-center px-3" style="color: #0c4a6e;">{{ $book->title }}</h4>
+                                <span class="text-muted small mt-1">{{ $book->author }}</span>
+                            </div>
+                        @endif
 
                         @if ($hasDiscount)
                             <span class="sale-badge fs-6 px-3 py-1">-{{ $discountPercent }}%</span>
@@ -60,9 +68,9 @@
                 </h1>
 
                 <div class="d-flex align-items-center gap-3 mb-3 small text-muted">
-                    @if ($avgRating > 0)
-                        <span class="text-warning fw-semibold"><i class="bi bi-star-fill" aria-hidden="true"></i> {{ $avgRating }}</span>
-                    @endif
+                    <span class="text-warning fw-semibold">
+                        <i class="bi bi-star-fill"></i> {{ $avgRating > 0 ? $avgRating : '5.0' }}
+                    </span>
                     <span>({{ $book->reviews->count() }} đánh giá)</span>
                 </div>
 
@@ -74,7 +82,7 @@
                         <div>Mã ISBN: <strong style="color: var(--ocean-900);">{{ $book->isbn ?? 'Đang cập nhật' }}</strong></div>
                         <div>Số trang: <strong style="color: var(--ocean-900);">{{ $book->pages ? $book->pages . ' trang' : 'Đang cập nhật' }}</strong></div>
                         <div>Năm xuất bản: <strong style="color: var(--ocean-900);">{{ $book->published_year ?? 'Đang cập nhật' }}</strong></div>
-                        <div>Đơn vị phát hành: <strong style="color: var(--ocean-900);">{{ $book->supplier?->name ?? 'Đang cập nhật' }}</strong></div>
+                        <div>Nhà xuất bản: <strong style="color: var(--ocean-900);">{{ $book->supplier?->name ?? 'Đang cập nhật' }}</strong></div>
                         <div>Tình trạng sách: <strong class="text-primary">Sách mới 100% chính hãng</strong></div>
                     </div>
                 </div>
@@ -135,13 +143,13 @@
 
         {{-- PHẦN 2: MÔ TẢ SÁCH (LẤY TỪ CỘT `description` TRONG BẢNG `books`) --}}
         <section class="mb-5">
-            <h2 class="home-title mb-3">Mô tả sách</h2>
+            <h2 class="home-title mb-4" style="font-size: clamp(2rem, 3.6vw, 2.8rem);">Mô <span>Tả</span></h2>
             <div class="p-4 p-lg-5 rounded-4 glass-ocean">
-                <div class="book-description text-secondary mb-4">
+                <div class="text-secondary mb-4" style="white-space: pre-line; line-height: 1.8; font-size: 1rem;">
                     {{ $book->description ?: 'Sách mới chính hãng được phát hành bởi ' . ($book->supplier?->name ?? 'nhà xuất bản uy tín') . '. Nội dung giới thiệu chi tiết đang được cập nhật.' }}
                 </div>
 
-                <div class="p-3 rounded-3 small" style="background:var(--ground);color:var(--ink);">
+                <div class="p-3 rounded-3 small" style="background: rgba(224, 242, 254, 0.75); border-left: 4px solid var(--ocean-600); color: var(--ocean-900);">
                     <i class="bi bi-patch-check-fill me-2 text-primary"></i>
                     Cam kết 100% sách mới nguyên seal từ <strong>{{ $book->supplier?->name ?? 'NXB đối tác' }}</strong>. Cần tư vấn thêm vui lòng gọi <strong>0888.213.445</strong> hoặc nhắn <a href="https://www.facebook.com/chinkhaaa" target="_blank" rel="noopener noreferrer" class="fw-bold text-decoration-none">Facebook Sóng Xanh</a>.
                 </div>
@@ -152,7 +160,7 @@
 
         {{-- PHẦN 3: ĐÁNH GIÁ & BÌNH LUẬN --}}
         <section class="mb-5">
-            <h2 class="home-title mb-3">Đánh giá từ bạn đọc</h2>
+            <h2 class="home-title mb-4" style="font-size: clamp(2rem, 3.6vw, 2.8rem);">Đánh <span>Giá</span></h2>
             <div class="row g-4">
                 <div class="col-lg-5">
                     <div class="p-4 rounded-4 glass-ocean">
@@ -162,7 +170,7 @@
 
                         @auth
                             @if ($hasReviewed)
-                                <div class="p-3 rounded-3 small" style="background: var(--ground); color: var(--ocean-900);">
+                                <div class="p-3 rounded-3 small" style="background: rgba(224, 242, 254, 0.75); color: var(--ocean-900);">
                                     <i class="bi bi-check-circle-fill text-success me-2"></i>Bạn đã gửi đánh giá cho cuốn sách này. Cảm ơn bạn!
                                 </div>
                             @elseif ($canReview)
@@ -190,7 +198,7 @@
                                     </button>
                                 </form>
                             @else
-                                <div class="p-3 rounded-3 small mb-3" style="background: var(--ground); color: var(--ocean-900);">
+                                <div class="p-3 rounded-3 small mb-3" style="background: rgba(224, 242, 254, 0.75); color: var(--ocean-900);">
                                     <i class="bi bi-bag-check-fill text-primary me-2"></i>Chỉ khách hàng <strong>đã mua và hoàn thành đơn hàng</strong> cho cuốn sách này mới có thể viết đánh giá.
                                 </div>
                                 <a href="{{ route('orders.index') }}" class="btn btn-ocean-outline btn-sm px-4">
@@ -236,7 +244,7 @@
             <hr class="section-divider">
             <section>
                 <div class="home-head">
-                    <h2 class="home-title">Có thể bạn sẽ thích</h2>
+                    <h2 class="home-title" style="font-size: clamp(2rem, 3.6vw, 2.8rem);">Gợi <span>Ý</span></h2>
                     <a href="{{ route('books.index', ['category' => $book->category?->slug]) }}" class="home-more">
                         XEM THÊM <i class="bi bi-chevron-right"></i>
                     </a>
