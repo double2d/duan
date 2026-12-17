@@ -61,18 +61,31 @@
     </div>
 
     <div class="col-md-6">
-        <label class="form-label small fw-semibold">Gắn thẻ (Tags)</label>
+        <label class="form-label small fw-semibold">Gắn thẻ thủ công (Tags)</label>
         @php
+            $autoSlugs = \App\Services\BookTagSyncService::AUTO_TAG_SLUGS;
+            $manualTags = $tags->reject(fn ($t) => in_array($t->slug, $autoSlugs, true));
+            $currentAutoTags = isset($book) ? $book->tags->whereIn('slug', $autoSlugs) : collect();
             $selectedTags = old('tags', isset($book) ? $book->tags->pluck('id')->all() : []);
         @endphp
         <div class="d-flex flex-wrap gap-3 pt-1">
-            @foreach ($tags as $tag)
+            @foreach ($manualTags as $tag)
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" name="tags[]" value="{{ $tag->id }}" id="tag_{{ $tag->id }}" @checked(in_array($tag->id, $selectedTags))>
                     <label class="form-check-label small" for="tag_{{ $tag->id }}">{{ $tag->name }}</label>
                 </div>
             @endforeach
         </div>
+        <div class="form-text small mt-1">
+            Thẻ <strong>Bán chạy</strong> (top lượt mua), <strong>Giảm giá</strong> (có giá KM) và <strong>Sách mới</strong> (top 10% năm XB) được hệ thống tự động gắn.
+        </div>
+        @if ($currentAutoTags->isNotEmpty())
+            <div class="d-flex flex-wrap gap-1 mt-1">
+                @foreach ($currentAutoTags as $autoTag)
+                    <span class="badge text-bg-info">{{ $autoTag->name }} (Tự động)</span>
+                @endforeach
+            </div>
+        @endif
     </div>
 
     <div class="col-12">

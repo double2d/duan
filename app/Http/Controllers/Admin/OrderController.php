@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Order;
+use App\Services\BookTagSyncService;
 use App\Support\Csv;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +61,8 @@ class OrderController extends Controller
         if (! $updated) {
             return back()->with('error', 'Trạng thái đơn đã thay đổi hoặc chuyển trạng thái không hợp lệ. Vui lòng tải lại trang.');
         }
+
+        BookTagSyncService::syncAll();
 
         return back()->with('success', "Đã cập nhật trạng thái đơn {$order->order_code} sang \"{$newStatus}\".");
     }

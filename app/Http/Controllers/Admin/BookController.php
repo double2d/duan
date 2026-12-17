@@ -7,6 +7,7 @@ use App\Models\Book;
 use App\Models\Category;
 use App\Models\Supplier;
 use App\Models\Tag;
+use App\Services\BookTagSyncService;
 use App\Support\Csv;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -63,7 +64,9 @@ class BookController extends Controller
         }
 
         $book = Book::create($validated);
-        $book->tags()->sync($tagIds);
+        $manualTagIds = Tag::whereIn('id', $tagIds)->whereNotIn('slug', BookTagSyncService::AUTO_TAG_SLUGS)->pluck('id')->all();
+        $book->tags()->sync($manualTagIds);
+        BookTagSyncService::syncAll();
 
         return redirect()->route('admin.books.index')->with('success', "Đã thêm sách \"{$book->title}\" thành công.");
     }
@@ -98,7 +101,10 @@ class BookController extends Controller
         }
 
         $book->update($validated);
-        $book->tags()->sync($tagIds);
+        $manualTagIds = Tag::whereIn('id', $tagIds)->whereNotIn('slug', BookTagSyncService::AUTO_TAG_SLUGS)->pluck('id')->all();
+        $existingAutoTagIds = $book->tags()->whereIn('slug', BookTagSyncService::AUTO_TAG_SLUGS)->pluck('tags.id')->all();
+        $book->tags()->sync(array_unique(array_merge($manualTagIds, $existingAutoTagIds)));
+        BookTagSyncService::syncAll();
 
         return redirect()->route('admin.books.index')->with('success', "Đã cập nhật sách \"{$book->title}\".");
     }
@@ -131,6 +137,7 @@ class BookController extends Controller
         }
 
         $book->update($validated);
+        BookTagSyncService::syncAll();
 
         return back()->with('success', "Đã cập nhật nhanh giá & tồn kho cho \"{$book->title}\".");
     }
@@ -138,6 +145,7 @@ class BookController extends Controller
     public function toggleActive(Book $book)
     {
         $book->update(['is_active' => ! $book->is_active]);
+        BookTagSyncService::syncAll();
 
         return back()->with('success', 'Đã cập nhật trạng thái hiển thị sách.');
     }

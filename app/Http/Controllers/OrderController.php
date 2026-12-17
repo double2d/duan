@@ -6,6 +6,7 @@ use App\Models\Book;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\BookTagSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -109,6 +110,8 @@ class OrderController extends Controller
         if (! $order) {
             return redirect()->route('cart.index')->with('error', 'Giỏ hàng của bạn đang trống hoặc đơn đã được tạo.');
         }
+
+        BookTagSyncService::syncAll();
 
         if ($order->payment_method === 'banking') {
             return redirect()->route('orders.payment', $order);
@@ -327,6 +330,8 @@ class OrderController extends Controller
         if (! $cancelled) {
             return back()->with('error', 'Chỉ có thể hủy đơn hàng đang ở trạng thái chờ xác nhận.');
         }
+
+        BookTagSyncService::syncAll();
 
         return back()->with('success', "Đã hủy đơn hàng {$order->order_code}.");
     }
